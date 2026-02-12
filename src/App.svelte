@@ -19,6 +19,7 @@
   import Settings from './lib/components/Settings.svelte';
   import TextInput from './lib/components/TextInput.svelte';
   import ProgressBar from './lib/components/ProgressBar.svelte';
+  import ContextPanel from './lib/components/ContextPanel.svelte';
   import { extractWordFrame } from './lib/rsvp-utils.js';
 
   // State
@@ -37,6 +38,16 @@
   let jumpToValue = '';
   let savedSessionInfo = null;
   let showSavedSessionPrompt = false;
+  let showContextPanel = true;
+  let showFocusHelp = false;
+  let sessionTimerEnabled = false;
+  let sessionDurationMinutes = 5;
+  let sessionElapsedMs = 0;
+  let sessionElapsedBaseMs = 0;
+  let sessionStartMs = null;
+  let sessionTimerId = null;
+  let sessionCompleted = false;
+  let sections = [];
 
   // Settings
   let wordsPerMinute = 300;
@@ -58,11 +69,36 @@
   $: wordFrame = extractWordFrame(words, Math.max(0, currentWordIndex - 1), frameWordCount);
   $: timeRemaining = formatTimeRemaining(words.length - currentWordIndex, wordsPerMinute);
   $: isFocusMode = isPlaying || isPaused;
+  $: sections = getSectionsFromText(text);
+  $: sessionDurationMs = Math.max(0, sessionDurationMinutes) * 60 * 1000;
+  $: sessionRemaining = sessionTimerEnabled
+    ? formatTimerRemaining(Math.max(0, sessionDurationMs - sessionElapsedMs))
+    : null;
+  $: if (!sessionTimerEnabled || sessionDurationMs <= 0) {
+    resetSessionTimer();
+  }
 
   function parseText() {
     words = parseTextUtil(text);
     currentWordIndex = 0;
     progress = 0;
+  }
+
+  function getSectionsFromText(rawText) {
+    if (!rawText || typeof rawText !== 'string') return [];
+    const parts = rawText.split(/\n\\s*\n/).map((part) => part.trim()).filter(Boolean);
+    if (parts.length <= 1) return [];
+
+    const result = [];
+    let cursor = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const count = parseTextUtil(parts[i]).length;
+      if (count > 0) {
+        result.push({ start: cursor, end: cursor + count - 1, label: `Section ${i + 1}` });
+        cursor += count;
+      }
+    }
+    return result;
   }
 
   function getWordDelay(word) {
@@ -111,6 +147,10 @@
     isPaused = false;
     showSettings = false;
     showTextInput = false;
+    if (sessionCompleted) {
+      resetSessionTimer();
+    }
+    startSessionTimer();
     showNextWord();
   }
 
@@ -121,12 +161,14 @@
       clearTimeout(intervalId);
       intervalId = null;
     }
+    pauseSessionTimer();
   }
 
   function resume() {
     if (currentWordIndex < words.length) {
       isPlaying = true;
       isPaused = false;
+      startSessionTimer();
       scheduleNextWord();
     }
   }
@@ -141,6 +183,7 @@
       clearTimeout(intervalId);
       intervalId = null;
     }
+    resetSessionTimer();
   }
 
   function restart() {
@@ -262,6 +305,13 @@
     progress = (currentWordIndex / words.length) * 100;
   }
 
+  function handleContextSelect(event) {
+    const index = event.detail.index;
+    if (index === undefined || words.length === 0) return;
+    currentWordIndex = Math.max(0, Math.min(words.length, index + 1));
+    progress = (currentWordIndex / words.length) * 100;
+  }
+
   function handleKeydown(e) {
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
 
@@ -289,6 +339,7 @@
             clearTimeout(intervalId);
             intervalId = null;
           }
+          pauseSessionTimer();
         }
         break;
       case 'KeyG':
@@ -301,6 +352,18 @@
         if (e.ctrlKey || e.metaKey) {
           e.preventDefault();
           saveCurrentSession();
+        }
+        break;
+      case 'KeyC':
+        if (isFocusMode) {
+          e.preventDefault();
+          showContextPanel = !showContextPanel;
+        }
+        break;
+      case 'KeyH':
+        if (isFocusMode) {
+          e.preventDefault();
+          showFocusHelp = !showFocusHelp;
         }
         break;
       case 'ArrowUp':
@@ -344,8 +407,60 @@
   onDestroy(() => {
     if (intervalId) clearTimeout(intervalId);
     if (fadeTimeoutId) clearTimeout(fadeTimeoutId);
+    if (sessionTimerId) clearInterval(sessionTimerId);
     window.removeEventListener('keydown', handleKeydown);
   });
+
+  function formatTimerRemaining(ms) {
+    const totalSeconds = Math.ceil(ms / 1000);
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  }
+
+  function startSessionTimer() {
+    if (!sessionTimerEnabled || sessionDurationMs <= 0) return;
+    if (sessionTimerId) return;
+    sessionStartMs = Date.now();
+    sessionTimerId = setInterval(() => {
+      const now = Date.now();
+      sessionElapsedMs = sessionElapsedBaseMs + (now - sessionStartMs);
+      if (sessionElapsedMs >= sessionDurationMs) {
+        sessionElapsedMs = sessionDurationMs;
+        sessionElapsedBaseMs = sessionDurationMs;
+        clearInterval(sessionTimerId);
+        sessionTimerId = null;
+        sessionStartMs = null;
+        isPlaying = false;
+        isPaused = true;
+        sessionCompleted = true;
+        resetSessionTimer();
+      }
+    }, 250);
+  }
+
+  function pauseSessionTimer() {
+    if (sessionTimerId) {
+      clearInterval(sessionTimerId);
+      sessionTimerId = null;
+    }
+    if (sessionStartMs) {
+      sessionElapsedMs = sessionElapsedBaseMs + (Date.now() - sessionStartMs);
+      sessionElapsedBaseMs = sessionElapsedMs;
+      sessionStartMs = null;
+    }
+  }
+
+  function resetSessionTimer() {
+    if (sessionTimerId) {
+      clearInterval(sessionTimerId);
+      sessionTimerId = null;
+    }
+    sessionElapsedMs = 0;
+    sessionElapsedBaseMs = 0;
+    sessionStartMs = null;
+    sessionCompleted = false;
+  }
 </script>
 
 <main class:focus-mode={isFocusMode}>
@@ -398,6 +513,31 @@
     </header>
   {/if}
 
+  {#if isFocusMode}
+    <button
+      class="context-toggle"
+      on:click={() => showContextPanel = !showContextPanel}
+      aria-pressed={showContextPanel}
+      title="Toggle context panel (C)"
+    >
+      {showContextPanel ? 'Hide' : 'Show'} Context
+    </button>
+    <button
+      class="help-toggle"
+      on:click={() => showFocusHelp = !showFocusHelp}
+      aria-pressed={showFocusHelp}
+      title="Shortcuts (H)"
+    >
+      Help
+    </button>
+    <div class="focus-hud" aria-live="polite">
+      <div class="hud-row">{wordsPerMinute} WPM</div>
+      {#if sessionTimerEnabled && sessionRemaining}
+        <div class="hud-row">Timer {sessionRemaining}</div>
+      {/if}
+    </div>
+  {/if}
+
   <!-- Panels -->
   {#if showTextInput && !isFocusMode}
     <div class="panel-overlay">
@@ -413,16 +553,18 @@
   {/if}
 
 
-  {#if showSettings && !isFocusMode}
-    <div class="panel-overlay">
-      <Settings
-        bind:wordsPerMinute
-        bind:fadeEnabled
-        bind:fadeDuration
-        bind:pauseOnPunctuation
-        bind:punctuationPauseMultiplier
-        bind:wordLengthWPMMultiplier
-        bind:pauseAfterWords
+    {#if showSettings && !isFocusMode}
+      <div class="panel-overlay">
+        <Settings
+          bind:wordsPerMinute
+          bind:fadeEnabled
+          bind:fadeDuration
+          bind:sessionTimerEnabled
+          bind:sessionDurationMinutes
+          bind:pauseOnPunctuation
+          bind:punctuationPauseMultiplier
+          bind:wordLengthWPMMultiplier
+          bind:pauseAfterWords
         bind:pauseDuration
         bind:frameWordCount
         on:close={() => showSettings = false}
@@ -472,17 +614,49 @@
     </div>
   {/if}
 
+  {#if showFocusHelp && isFocusMode}
+    <div class="panel-overlay" on:click|self={() => showFocusHelp = false} role="presentation">
+      <div class="focus-help">
+        <h3>Shortcuts</h3>
+        <div class="help-grid">
+          <div><kbd>Space</kbd> Play / Pause</div>
+          <div><kbd>Esc</kbd> Exit focus</div>
+          <div><kbd>↑↓</kbd> Speed</div>
+          <div><kbd>←→</kbd> Skip</div>
+          <div><kbd>G</kbd> Jump</div>
+          <div><kbd>Ctrl+S</kbd> Save</div>
+          <div><kbd>C</kbd> Context</div>
+          <div><kbd>H</kbd> Help</div>
+        </div>
+        <div class="jump-actions">
+          <button class="primary" on:click={() => showFocusHelp = false}>Close</button>
+        </div>
+      </div>
+    </div>
+  {/if}
+
   <!-- Main Display -->
-  <div class="display-area">
-    <RSVPDisplay
-      word={currentWord}
-      wordGroup={wordFrame.subset}
-      highlightIndex={wordFrame.centerOffset}
-      opacity={wordOpacity}
-      {fadeDuration}
-      {fadeEnabled}
-      multiWordEnabled={frameWordCount > 1}
-    />
+  <div class="content-area">
+    {#if isFocusMode && showContextPanel}
+      <ContextPanel
+        words={words}
+        currentIndex={Math.max(0, currentWordIndex - 1)}
+        sections={sections}
+        highlightEnabled={isPaused}
+        on:select={handleContextSelect}
+      />
+    {/if}
+    <div class="display-area">
+      <RSVPDisplay
+        word={currentWord}
+        wordGroup={wordFrame.subset}
+        highlightIndex={wordFrame.centerOffset}
+        opacity={wordOpacity}
+        {fadeDuration}
+        {fadeEnabled}
+        multiWordEnabled={frameWordCount > 1}
+      />
+    </div>
   </div>
 
   <!-- Bottom Bar -->
@@ -493,6 +667,8 @@
       totalWords={words.length}
       wpm={wordsPerMinute}
       {timeRemaining}
+      {sessionRemaining}
+      sessionEnabled={sessionTimerEnabled}
       minimal={isFocusMode}
       clickable={!isPlaying}
       on:seek={handleProgressClick}
@@ -563,6 +739,7 @@
     box-sizing: border-box;
     transition: padding 0.3s ease;
     overflow: hidden;
+    position: relative;
   }
 
   main.focus-mode {
@@ -638,6 +815,14 @@
     justify-content: center;
     min-height: 0;
     overflow: hidden;
+  }
+
+  .content-area {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 1.5rem;
+    align-items: stretch;
   }
 
   .bottom-bar {
@@ -868,5 +1053,93 @@
   .icon-btn:disabled {
     opacity: 0.3;
     cursor: not-allowed;
+  }
+
+  .context-toggle {
+    position: absolute;
+    top: 1rem;
+    left: 1rem;
+    background: #111;
+    border: 1px solid #333;
+    color: #aaa;
+    padding: 0.35rem 0.6rem;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    z-index: 5;
+  }
+
+  .context-toggle:hover {
+    color: #fff;
+    border-color: #555;
+  }
+
+  .help-toggle {
+    position: absolute;
+    top: 1rem;
+    left: 9.25rem;
+    background: #111;
+    border: 1px solid #333;
+    color: #aaa;
+    padding: 0.35rem 0.6rem;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    z-index: 5;
+  }
+
+  .help-toggle:hover {
+    color: #fff;
+    border-color: #555;
+  }
+
+  .focus-help {
+    background: #1a1a1a;
+    border: 1px solid #333;
+    border-radius: 12px;
+    padding: 1.5rem;
+    max-width: 360px;
+    width: 100%;
+  }
+
+  .focus-help h3 {
+    margin: 0 0 1rem 0;
+    color: #fff;
+    font-size: 1.1rem;
+  }
+
+  .help-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem 1rem;
+    color: #ccc;
+    font-size: 0.9rem;
+    margin-bottom: 1rem;
+  }
+
+  .help-grid kbd {
+    margin-right: 0.4rem;
+  }
+
+  .focus-hud {
+    position: absolute;
+    top: 1rem;
+    right: 1rem;
+    background: rgba(10, 10, 10, 0.85);
+    border: 1px solid #222;
+    color: #aaa;
+    padding: 0.5rem 0.75rem;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    z-index: 5;
+  }
+
+  .hud-row {
+    white-space: nowrap;
   }
 </style>

@@ -81,6 +81,16 @@ export async function parseEPUB(file) {
 }
 
 /**
+ * Parse a plain text file
+ * @param {File} file - The TXT file to parse
+ * @returns {Promise<string>} The extracted text
+ */
+export async function parseTXT(file) {
+  const text = await file.text()
+  return cleanText(text)
+}
+
+/**
  * Clean and normalize extracted text
  * @param {string} text - The raw text to clean
  * @returns {string} Cleaned text
@@ -107,6 +117,8 @@ export async function parseFile(file) {
     return parsePDF(file)
   } else if (fileName.endsWith('.epub')) {
     return parseEPUB(file)
+  } else if (fileName.endsWith('.txt')) {
+    return parseTXT(file)
   } else {
     throw new Error(`Unsupported file type: ${fileName}`)
   }
@@ -117,5 +129,5 @@ export async function parseFile(file) {
  * @returns {string} Comma-separated list of supported extensions
  */
 export function getSupportedExtensions() {
-  return '.pdf,.epub'
+  return '.pdf,.epub,.txt'
 }

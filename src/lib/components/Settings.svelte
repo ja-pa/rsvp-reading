@@ -4,6 +4,8 @@
   export let wordsPerMinute = 300;
   export let fadeEnabled = true;
   export let fadeDuration = 150;
+  export let sessionTimerEnabled = false;
+  export let sessionDurationMinutes = 5;
   export let pauseOnPunctuation = true;
   export let punctuationPauseMultiplier = 2;
   export let pauseAfterWords = 0;
@@ -92,6 +94,39 @@
       <input type="range" min="1" max="7" step="2" bind:value={frameWordCount} class="slider">
       <p class="hint-text">Odd numbers (1, 3, 5, 7) center the highlight best</p>
     </div>
+  </section>
+
+  <section class="settings-section">
+    <div class="section-header">
+      <svg viewBox="0 0 24 24" fill="currentColor" class="section-icon">
+        <path d="M12 8V4l-5 5 5 5V10c3.31 0 6 2.69 6 6 0 1.57-.6 3-1.58 4.07l1.42 1.42A7.94 7.94 0 0 0 20 16c0-4.42-3.58-8-8-8z"/>
+      </svg>
+      <span>Session Timer</span>
+    </div>
+
+    <div class="toggle-row">
+      <span class="toggle-label">Enable timer</span>
+      <button
+        class="toggle"
+        class:active={sessionTimerEnabled}
+        on:click={() => sessionTimerEnabled = !sessionTimerEnabled}
+        role="switch"
+        aria-checked={sessionTimerEnabled}
+        aria-label="Toggle session timer"
+      >
+        <span class="toggle-thumb"></span>
+      </button>
+    </div>
+
+    {#if sessionTimerEnabled}
+      <div class="control-row">
+        <div class="control-header">
+          <span>Session length</span>
+          <span class="control-value">{sessionDurationMinutes} min</span>
+        </div>
+        <input type="range" min="1" max="60" step="1" bind:value={sessionDurationMinutes} class="slider">
+      </div>
+    {/if}
   </section>
 
   <!-- Effects Section -->
