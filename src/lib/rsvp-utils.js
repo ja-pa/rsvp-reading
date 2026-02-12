@@ -102,11 +102,11 @@ export function getWordDelay(
 }
 
 /**
- * Format remaining reading time as MM:SS
+ * Format remaining reading time as MM:SS or H:MM:SS
  *
  * @param {number} remainingWords - Number of words remaining
  * @param {number} wordsPerMinute - Reading speed in WPM
- * @returns {string} Formatted time string (e.g., "2:30")
+ * @returns {string} Formatted time string (e.g., "2:30" or "1:02:30")
  */
 export function formatTimeRemaining(remainingWords, wordsPerMinute) {
   if (remainingWords <= 0 || !wordsPerMinute || wordsPerMinute <= 0) {
@@ -116,7 +116,11 @@ export function formatTimeRemaining(remainingWords, wordsPerMinute) {
   const seconds = Math.ceil((remainingWords / wordsPerMinute) * 60);
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
-
+  if (mins >= 60) {
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return `${hours}:${remMins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+  }
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 

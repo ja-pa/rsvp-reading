@@ -6,6 +6,8 @@
   export let totalWords = 0;
   export let wpm = 300;
   export let timeRemaining = '0:00';
+  export let sessionRemaining = null;
+  export let sessionEnabled = false;
   export let minimal = false;
   export let clickable = false;
 
@@ -60,6 +62,9 @@
       <span class="stat">{currentWord} / {totalWords}</span>
       <span class="stat wpm">{wpm} WPM</span>
       <span class="stat">{timeRemaining}</span>
+      {#if sessionEnabled && sessionRemaining}
+        <span class="stat session">Timer {sessionRemaining}</span>
+      {/if}
     </div>
   {/if}
 </div>
@@ -116,6 +121,10 @@
 
   .wpm {
     color: #ff4444;
+  }
+
+  .session {
+    color: #888;
   }
 
   @media (max-width: 600px) {
